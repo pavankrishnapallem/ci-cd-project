@@ -26,6 +26,12 @@ app.use((req, res, next) => {
   next();
 });
 
+app.get("/health", (req, res) => {
+    res.status(200).json({
+        status: "OK"
+    });
+});
+
 app.use('/api/goals', require('./routes/goalRoutes'));
 app.use('/api/users', require('./routes/userRoutes'));
 
