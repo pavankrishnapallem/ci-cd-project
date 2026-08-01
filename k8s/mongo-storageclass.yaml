@@ -6,3 +6,11 @@ provisioner: rancher.io/local-path
 reclaimPolicy: Retain
 volumeBindingMode: WaitForFirstConsumer
 allowVolumeExpansion: false
+
+# kubectl get configmap local-path-config -n local-path-storage -o yaml
+#path is been set to /mnt/kind-storage , in local-path-provisoner settings,so that 
+#it creates there -> which is where we mounted local-storage to kind cluster
+
+#to run it with current kind config, follow given cmds
+#kubectl edit configmap local-path-config -n local-path-storage
+#change path to /mnt/kind-storage

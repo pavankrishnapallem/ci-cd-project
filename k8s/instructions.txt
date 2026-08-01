@@ -1,0 +1,25 @@
+should manually initialize mongodb replicaset:
+-> log into mongo pod
+-> kubectl exec -it test-goal-setter-app-mongo-0 -- mongosh -u admin -p admin1234 --authenticationDatabase admin
+
+-> initialization cmd
+->rs.initiate({
+  _id: "rs0",
+  members: [
+    {
+      _id: 0,
+      host: "test-goal-setter-app-mongo-0.test-goal-setter-app-mongo:27017"
+    },
+    {
+      _id: 1,
+      host: "test-goal-setter-app-mongo-1.test-goal-setter-app-mongo:27017"
+    },
+    {
+      _id: 2,
+      host: "test-goal-setter-app-mongo-2.test-goal-setter-app-mongo:27017"
+    }
+  ]
+})
+
+->check
+->rs.status()
