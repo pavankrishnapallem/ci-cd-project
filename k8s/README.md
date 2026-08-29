@@ -74,7 +74,7 @@ If a MongoDB Pod is recreated, its persistent data can be retained through the a
 
 These PV's are created using dynamic provisioning with a suitable storage class, for this project we used local-path-provisioner with mongo-storage-class.
 
-Note: local-path-provisioner needs to installed for this to work
+**Note**: local-path-provisioner needs to installed for this to work
 
 This project is implemented on a kind cluster, the cluster config is provided in kind-config.yaml, the PV's we use are host path PV's, these are mounted onto containers in two levels - 
 
@@ -121,7 +121,7 @@ This allows MongoDB members to identify each other using stable network identiti
 
 The MongoDB keyfile is used for internal authentication between replica-set members.
 
-Note: Install project using helm, as there is an initialization job for replicaset in helm, you need to initialize replicaset manually if you use kubernetes manifests.
+**Note**: replicaset needs to be manually initialized.
 
 ## Init Container
 
@@ -135,7 +135,7 @@ This separates the Kubernetes Secret mount from the location and permissions req
 
 ## Horizontal Pod Autoscaling
 
-Prerequisities: Metrics server needs to be installed and configured properly for HPA to function.
+**Prerequisities**: Metrics server needs to be installed and configured properly for HPA to function.
 
 Horizontal Pod Autoscaling is configured for the backend.
 
