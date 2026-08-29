@@ -72,6 +72,18 @@ The PVC ensures that MongoDB data is stored outside the temporary lifecycle of a
 
 If a MongoDB Pod is recreated, its persistent data can be retained through the associated persistent storage.
 
+These PV's are created using dynamic provisioning with a suitable storage class, for this project we used local-path-provisioner with mongo-storage-class.
+
+Note: local-path-provisioner needs to installed for this to work
+
+This project is implemented on a kind cluster, the cluster config is provided in kind-config.yaml, the PV's we use are host path PV's, these are mounted onto containers in two levels - 
+
+Level-1: Host system directory is mounted to kind-node using kind-config.
+
+Level-2: node's directory is mounted onto containers in the pods.
+
+In this way we acheive persistence.
+
 ## Configuration
 
 ### ConfigMap
@@ -91,6 +103,8 @@ Secrets are used for values such as:
 
 The MongoDB keyfile is mounted into the Pod through a Secret volume and copied into the appropriate location using an init container.
 
+Note: mongo-keyfile secret is not provided, it has to created by the user. Though all the configuration is already defined in helm, where all you have to do is generate the key 
+
 ## MongoDB Replica Set
 
 MongoDB is configured as a replica set.
@@ -107,6 +121,8 @@ This allows MongoDB members to identify each other using stable network identiti
 
 The MongoDB keyfile is used for internal authentication between replica-set members.
 
+Note: Install project using helm, as there is an initialization job for replicaset in helm, you need to initialize replicaset manually if you use kubernetes manifests.
+
 ## Init Container
 
 An init container prepares the MongoDB keyfile before the main MongoDB container starts.
@@ -118,6 +134,8 @@ The MongoDB container then mounts this prepared volume.
 This separates the Kubernetes Secret mount from the location and permissions required by MongoDB.
 
 ## Horizontal Pod Autoscaling
+
+Prerequisities: Metrics server needs to be installed and configured properly for HPA to function.
 
 Horizontal Pod Autoscaling is configured for the backend.
 
