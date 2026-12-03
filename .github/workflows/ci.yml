@@ -1,89 +1,340 @@
-name: build and push
+
+name: Production CI - Build and Publish
+
 on:
+  push:
+    branches:
+
+  pull_request:
+    branches:
+      - master
+
   workflow_dispatch:
-#  push:
- #   branches:
-  #    - master
+
+# Default permissions for all jobs.
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: eu-north-1
+  BACKEND_REPOSITORY: goal-reminder-backend
+  FRONTEND_REPOSITORY: goal-reminder-frontend
+
 jobs:
-  backend-test:
+
+  # ==================================
+  # BACKEND LINT
+  # ==================================
+
+  backend-lint:
+    name: Backend Lint
     runs-on: ubuntu-latest
+
     defaults:
       run:
         working-directory: ./backend
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: backend/package-lock.json
+
       - name: Install dependencies
         run: npm ci
-      - name: Run tests
-        run: npm test
 
-  frontend-test:
+      - name: Run ESLint
+        run: npm run lint
+
+
+  # ==================================
+  # BACKEND TEST
+  # ==================================
+
+  backend-test:
+    name: Backend Tests
     runs-on: ubuntu-latest
+
     defaults:
       run:
-        working-directory: ./frontend
+        working-directory: ./backend
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+
+  # ==================================
+  # FRONTEND LINT
+  # ==================================
+
+  frontend-lint:
+    name: Frontend Lint
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: ./frontend
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+
       - name: Install dependencies
         run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+
+  # ==================================
+  # FRONTEND TEST
+  # ==================================
+
+  frontend-test:
+    name: Frontend Tests
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: ./frontend
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
       - name: Run tests
         run: npm test -- --watchAll=false
         env:
           CI: true
 
-  build-frontend:
-    runs-on: ubuntu-latest
-    needs: [backend-test, frontend-test]
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      - name: Build frontend
-        working-directory: ./frontend
-        run: docker build -t goal-reminder-frontend:test .
 
-  build-backend:
-    runs-on: ubuntu-latest
-    needs: [backend-test, frontend-test]
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      - name: Build backend
-        working-directory: ./backend
-        run: docker build -t goal-reminder-backend:test .
+  # ==================================
+  # INTEGRATION TESTS
+  # ==================================
 
   integration-test:
+    name: Integration Tests
     runs-on: ubuntu-latest
-    needs: [build-frontend, build-backend]
+
+    needs:
+      - backend-lint
+      - backend-test
+      - frontend-lint
+      - frontend-test
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Start stack with Docker Compose
-        run: docker compose -f docker-compose.yml -f docker-compose.integration.yml up -d --build --wait
+
+      - name: Start application stack
+        run: |
+          docker compose \
+            -f docker-compose.yml \
+            -f docker-compose.integration.yml \
+            up -d --build --wait
+
       - name: Run integration tests
         working-directory: ./integration
         run: npm run test:stack
         env:
           INTEGRATION_BASE_URL: http://localhost:3000
-      - name: Stop stack
-        if: always()
-        run: docker compose -f docker-compose.yml -f docker-compose.integration.yml down -v
 
-  
+      - name: Stop application stack
+        if: always()
+        run: |
+          docker compose \
+            -f docker-compose.yml \
+            -f docker-compose.integration.yml \
+            down -v
+
+
+  # ==================================
+  # BUILD, SCAN AND PUBLISH
+  # ==================================
+
+  publish-images:
+    name: Build, Scan and Publish Images
+    runs-on: ubuntu-latest
+
+    needs:
+      - integration-test
+
+    # Publish only from master.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/master')
+
+    permissions:
+      contents: read
+      id-token: write
+
+    outputs:
+      backend-digest: ${{ steps.backend-digest.outputs.digest }}
+      frontend-digest: ${{ steps.frontend-digest.outputs.digest }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Generate immutable source-based image tag.
+      - name: Generate image tag
+        id: image-tag
+        run: |
+          echo "tag=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      # Build backend.
+      - name: Build backend image
+        run: |
+          docker build --pull \
+            -t ${BACKEND_REPOSITORY}:${{ steps.image-tag.outputs.tag }} \
+            ./backend
+
+      # Build frontend.
+      - name: Build frontend image
+        run: |
+          docker build --pull \
+            -t ${FRONTEND_REPOSITORY}:${{ steps.image-tag.outputs.tag }} \
+            ./frontend
+
+      # Scan backend.
+      - name: Scan backend image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: goal-reminder-backend:${{ steps.image-tag.outputs.tag }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+
+      # Scan frontend.
+      - name: Scan frontend image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: goal-reminder-frontend:${{ steps.image-tag.outputs.tag }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+
+      # Authenticate using GitHub OIDC.
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Login to ECR.
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # Publish backend.
+      - name: Push backend image
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          TAG: ${{ steps.image-tag.outputs.tag }}
+        run: |
+          docker tag \
+            ${BACKEND_REPOSITORY}:${TAG} \
+            ${REGISTRY}/${BACKEND_REPOSITORY}:${TAG}
+
+          docker push \
+            ${REGISTRY}/${BACKEND_REPOSITORY}:${TAG}
+
+      # Publish frontend.
+      - name: Push frontend image
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          TAG: ${{ steps.image-tag.outputs.tag }}
+        run: |
+          docker tag \
+            ${FRONTEND_REPOSITORY}:${TAG} \
+            ${REGISTRY}/${FRONTEND_REPOSITORY}:${TAG}
+
+          docker push \
+            ${REGISTRY}/${FRONTEND_REPOSITORY}:${TAG}
+
+      # Retrieve backend digest.
+      - name: Get backend image digest
+        id: backend-digest
+        env:
+          TAG: ${{ steps.image-tag.outputs.tag }}
+        run: |
+          DIGEST=$(aws ecr describe-images \
+            --repository-name ${BACKEND_REPOSITORY} \
+            --image-ids imageTag=${TAG} \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)
+
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "Backend digest: ${DIGEST}"
+
+      # Retrieve frontend digest.
+      - name: Get frontend image digest
+        id: frontend-digest
+        env:
+          TAG: ${{ steps.image-tag.outputs.tag }}
+        run: |
+          DIGEST=$(aws ecr describe-images \
+            --repository-name ${FRONTEND_REPOSITORY} \
+            --image-ids imageTag=${TAG} \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)
+
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "Frontend digest: ${DIGEST}"
+
+      # Display final image references.
+      - name: Display published images
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          TAG: ${{ steps.image-tag.outputs.tag }}
+          BACKEND_DIGEST: ${{ steps.backend-digest.outputs.digest }}
+          FRONTEND_DIGEST: ${{ steps.frontend-digest.outputs.digest }}
+        run: |
+          echo "Backend:"
+          echo "${REGISTRY}/${BACKEND_REPOSITORY}:${TAG}"
+          echo "${REGISTRY}/${BACKEND_REPOSITORY}@${BACKEND_DIGEST}"
+
+          echo "Frontend:"
+          echo "${REGISTRY}/${FRONTEND_REPOSITORY}:${TAG}"
+          echo "${REGISTRY}/${FRONTEND_REPOSITORY}@${FRONTEND_DIGEST}"
