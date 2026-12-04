@@ -103,12 +103,12 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Start application stack
-        run: |
-          docker compose \
-            -f docker-compose.yml \
-            -f docker-compose.integration.yml \
-            up -d --build --wait
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Start stack with Docker Compose
+        run: docker compose -f docker-compose.yml -f docker-compose.integration.yml up -d --build --wait
 
       - name: Run integration tests
         working-directory: ./integration
@@ -117,12 +117,7 @@ jobs:
           INTEGRATION_BASE_URL: http://localhost:3000
 
       - name: Stop application stack
-        if: always()
-        run: |
-          docker compose \
-            -f docker-compose.yml \
-            -f docker-compose.integration.yml \
-            down -v
+        run: docker compose -f docker-compose.yml -f docker-compose.integration.yml down -v
 
 
   # ==================================
