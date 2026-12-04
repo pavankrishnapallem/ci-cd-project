@@ -2,8 +2,8 @@
 name: Production CI - Build and Publish
 
 on:
-  push:
-    branches:
+  # push:
+  #   branches:
 
   pull_request:
     branches:
@@ -171,7 +171,7 @@ jobs:
 
       # Scan backend.
       - name: Scan backend image
-        uses: aquasecurity/trivy-action@v0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: goal-reminder-backend:${{ steps.image-tag.outputs.tag }}
           format: table
@@ -182,7 +182,7 @@ jobs:
 
       # Scan frontend.
       - name: Scan frontend image
-        uses: aquasecurity/trivy-action@v0.28.0
+        uses: aquasecurity/trivy-action@v0.3.0
         with:
           image-ref: goal-reminder-frontend:${{ steps.image-tag.outputs.tag }}
           format: table
