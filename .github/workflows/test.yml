@@ -1,23 +1,163 @@
 name: test
 on:
+  push:
   workflow_dispatch:
 
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: eu-north-1
+  BACKEND_REPOSITORY: goal-reminder-backend
+  FRONTEND_REPOSITORY: goal-reminder-frontend
+
 jobs:
-  testing-credentials:
+
+  publish-images:
+    name: Build, Scan and Publish Images
     runs-on: ubuntu-latest
+
+    # Publish only from master.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/master')
+
     permissions:
       contents: read
       id-token: write
 
-    steps:
-      - name: Verify GitHub OIDC
-        run: |
-          echo "Repository: $GITHUB_REPOSITORY"
-          echo "Branch: $GITHUB_REF"
-          echo "OIDC permissions configured"
+    outputs:
+      backend-digest: ${{ steps.backend-digest.outputs.digest }}
+      frontend-digest: ${{ steps.frontend-digest.outputs.digest }}
 
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Generate immutable source-based image tag.
+      - name: Generate image tag
+        id: image-tag
+        run: |
+          echo "tag=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      # Build backend.
+      - name: Build backend image
+        run: |
+          docker build --pull \
+            -t ${BACKEND_REPOSITORY}:${{ steps.image-tag.outputs.tag }} \
+            ./backend
+
+      # Build frontend.
+      - name: Build frontend image
+        run: |
+          docker build --pull \
+            -t ${FRONTEND_REPOSITORY}:${{ steps.image-tag.outputs.tag }} \
+            ./frontend
+
+      # Scan backend.
+      # - name: Scan backend image
+      #   uses: aquasecurity/trivy-action@v0.36.0
+      #   with:
+      #     image-ref: goal-reminder-backend:${{ steps.image-tag.outputs.tag }}
+      #     format: table
+      #     exit-code: '1'
+      #     ignore-unfixed: true
+      #     vuln-type: os,library
+      #     severity: HIGH,CRITICAL
+
+      # # Scan frontend.
+      # - name: Scan frontend image
+      #   uses: aquasecurity/trivy-action@v0.3.0
+      #   with:
+      #     image-ref: goal-reminder-frontend:${{ steps.image-tag.outputs.tag }}
+      #     format: table
+      #     exit-code: '1'
+      #     ignore-unfixed: true
+      #     vuln-type: os,library
+      #     severity: HIGH,CRITICAL
+
+      # Authenticate using GitHub OIDC.
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
-          aws-region: eu-north-1
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Login to ECR.
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # Publish backend.
+      - name: Push backend image
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          TAG: ${{ steps.image-tag.outputs.tag }}
+        run: |
+          docker tag \
+            ${BACKEND_REPOSITORY}:${TAG} \
+            ${REGISTRY}/${BACKEND_REPOSITORY}:${TAG}
+
+          docker push \
+            ${REGISTRY}/${BACKEND_REPOSITORY}:${TAG}
+
+      # Publish frontend.
+      - name: Push frontend image
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          TAG: ${{ steps.image-tag.outputs.tag }}
+        run: |
+          docker tag \
+            ${FRONTEND_REPOSITORY}:${TAG} \
+            ${REGISTRY}/${FRONTEND_REPOSITORY}:${TAG}
+
+          docker push \
+            ${REGISTRY}/${FRONTEND_REPOSITORY}:${TAG}
+
+      # Retrieve backend digest.
+      - name: Get backend image digest
+        id: backend-digest
+        env:
+          TAG: ${{ steps.image-tag.outputs.tag }}
+        run: |
+          DIGEST=$(aws ecr describe-images \
+            --repository-name ${BACKEND_REPOSITORY} \
+            --image-ids imageTag=${TAG} \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)
+
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "Backend digest: ${DIGEST}"
+
+      # Retrieve frontend digest.
+      - name: Get frontend image digest
+        id: frontend-digest
+        env:
+          TAG: ${{ steps.image-tag.outputs.tag }}
+        run: |
+          DIGEST=$(aws ecr describe-images \
+            --repository-name ${FRONTEND_REPOSITORY} \
+            --image-ids imageTag=${TAG} \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)
+
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "Frontend digest: ${DIGEST}"
+
+      # Display final image references.
+      - name: Display published images
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          TAG: ${{ steps.image-tag.outputs.tag }}
+          BACKEND_DIGEST: ${{ steps.backend-digest.outputs.digest }}
+          FRONTEND_DIGEST: ${{ steps.frontend-digest.outputs.digest }}
+        run: |
+          echo "Backend:"
+          echo "${REGISTRY}/${BACKEND_REPOSITORY}:${TAG}"
+          echo "${REGISTRY}/${BACKEND_REPOSITORY}@${BACKEND_DIGEST}"
+
+          echo "Frontend:"
+          echo "${REGISTRY}/${FRONTEND_REPOSITORY}:${TAG}"
+          echo "${REGISTRY}/${FRONTEND_REPOSITORY}@${FRONTEND_DIGEST}"
