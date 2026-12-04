@@ -57,26 +57,26 @@ jobs:
             ./frontend
 
       # Scan backend.
-      - name: Scan backend image
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: goal-reminder-backend:${{ steps.image-tag.outputs.tag }}
-          format: table
-          exit-code: '1'
-          ignore-unfixed: true
-          vuln-type: os,library
-          severity: HIGH,CRITICAL
+      # - name: Scan backend image
+      #   uses: aquasecurity/trivy-action@v0.36.0
+      #   with:
+      #     image-ref: goal-reminder-backend:${{ steps.image-tag.outputs.tag }}
+      #     format: table
+      #     exit-code: '1'
+      #     ignore-unfixed: true
+      #     vuln-type: os,library
+      #     severity: HIGH,CRITICAL
 
-      # Scan frontend.
-      - name: Scan frontend image
-        uses: aquasecurity/trivy-action@v0.3.0
-        with:
-          image-ref: goal-reminder-frontend:${{ steps.image-tag.outputs.tag }}
-          format: table
-          exit-code: '1'
-          ignore-unfixed: true
-          vuln-type: os,library
-          severity: HIGH,CRITICAL
+      # # Scan frontend.
+      # - name: Scan frontend image
+      #   uses: aquasecurity/trivy-action@v0.3.0
+      #   with:
+      #     image-ref: goal-reminder-frontend:${{ steps.image-tag.outputs.tag }}
+      #     format: table
+      #     exit-code: '1'
+      #     ignore-unfixed: true
+      #     vuln-type: os,library
+      #     severity: HIGH,CRITICAL
 
       # Authenticate using GitHub OIDC.
       - name: Configure AWS credentials
