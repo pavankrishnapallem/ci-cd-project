@@ -2,7 +2,7 @@
 FROM nginx:1.31.6-alpine3.24-slim
 
 # Upgrade installed packages to the latest versions available from the configured Alpine repositories.
-#RUN apk upgrade --no-cache
+RUN apk upgrade --no-cache
 
 # Remove the default Nginx server configuration.
 RUN rm /etc/nginx/conf.d/default.conf
